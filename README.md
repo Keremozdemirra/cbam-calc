@@ -1,0 +1,42 @@
+# cbam-calc
+
+The EU's Carbon Border Adjustment Mechanism turns a customs declaration into
+a carbon accounting exercise. Importers have to know the emissions embedded in
+goods produced in installations they do not own, in countries whose data they
+cannot audit, and then buy certificates against them.
+
+This repository holds the calculation pieces of that problem: embedded
+emissions from installation data, the deduction for carbon already priced at
+origin, the certificate bill under a given ETS price path, and the effect on
+landed cost.
+
+**Regulatory caveat, read this first.** CBAM rules, default values, free
+allocation phase-out factors and reporting formats are set by EU implementing
+acts and have changed repeatedly. Nothing here tracks those releases
+automatically. Every regulatory input is an explicit argument with a cited
+source and a retrieval date, and none of it is a substitute for the current
+legal text or for advice from someone accountable for your declaration.
+
+Each tool lives in its own folder with its own README and its own tests, and
+leans on the Python standard library unless a dependency genuinely earns its
+place.
+
+## Layout
+
+```
+projects/
+  NNN-project-name/
+    README.md          what it does, how to run it, what it is not
+    <package>/         the implementation
+    tests/             python3 -m unittest discover -s tests -t .
+    examples/          a working input file
+    pyproject.toml     dependencies, if any
+```
+
+## Roadmap
+
+See [BACKLOG.md](BACKLOG.md).
+
+## Licence
+
+MIT, per project. See [LICENSE](LICENSE).

@@ -40,3 +40,10 @@ See [BACKLOG.md](BACKLOG.md).
 ## Licence
 
 MIT, per project. See [LICENSE](LICENSE).
+
+## Contents
+
+| # | Project | What it does |
+| --- | --- | --- |
+| 001 | [embedded-emissions](projects/001-embedded-emissions) | Specific embedded emissions per tonne of a CBAM good, resolving the precursor chain and keeping the direct and indirect streams separate throughout. |
+

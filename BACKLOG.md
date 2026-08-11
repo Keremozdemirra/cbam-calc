@@ -17,11 +17,10 @@ Rules of thumb applied to every item:
 
 ## Done
 
-_nothing yet_
+- [x] **001 — embedded-emissions** · Specific embedded emissions with topological precursor resolution, cycle detection, and a runtime accounting-identity check. 26 tests, zero dependencies.
 
 ## Queue
 
-- [ ] **001 — embedded-emissions** · Direct and indirect embedded emissions per tonne of a CBAM good from installation-level activity data, with the actual-values and default-values routes side by side.
 - [ ] **002 — certificate-cost** · Certificates required and their cost under a given ETS price path, applying the free allocation phase-out factor for the relevant year.
 - [ ] **003 — origin-carbon-price** · Deduction for a carbon price already paid in the country of origin, including currency conversion and the evidence a claim requires.
 - [ ] **004 — goods-scope** · Screen a CN code against the CBAM goods scope and map it to its aggregated goods category.

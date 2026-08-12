@@ -5,7 +5,14 @@ exist to exercise the precursor chain, not to represent a real installation.
 Replace them with your own verified installation data.
 """
 
-from cbam_embedded import EmissionPair, PrecursorInput, ProductionProcess, resolve, render
+from cbam_embedded import (
+    EmissionPair,
+    PrecursorInput,
+    ProductionProcess,
+    render,
+    render_attribution,
+    resolve,
+)
 
 PROCESSES = [
     ProductionProcess(
@@ -56,4 +63,9 @@ PROCESSES = [
 ]
 
 if __name__ == "__main__":
-    print(render(resolve(PROCESSES, "Illustrative integrated steel plant")))
+    installation = resolve(PROCESSES, "Illustrative integrated steel plant")
+    print(render(installation))
+    print()
+    # The SEE of crude steel says how much carbon a tonne carries. This says
+    # where it was released, which is the number an abatement decision needs.
+    print(render_attribution(installation.by_name("bof-steelmaking")))

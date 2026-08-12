@@ -17,7 +17,7 @@ Rules of thumb applied to every item:
 
 ## Done
 
-- [x] **001 — embedded-emissions** · Specific embedded emissions with topological precursor resolution, cycle detection, and a runtime accounting-identity check. 26 tests, zero dependencies.
+- [x] **001 — embedded-emissions** · Specific embedded emissions with topological precursor resolution, cycle detection, and a runtime accounting-identity check. Extended with origin attribution: the SEE split by the process that actually released the carbon, flattened so a shared precursor is not double counted, with its own conservation law checked at resolve time. 36 tests, zero dependencies.
 
 ## Queue
 
@@ -30,3 +30,4 @@ Rules of thumb applied to every item:
 - [ ] **008 — cost-passthrough** · What the certificate bill does to landed cost and gross margin per product line.
 - [ ] **009 — bill-sensitivity** · How the bill moves with the ETS price, with actual versus default values, and across the free allocation schedule.
 - [ ] **010 — installation-registry** · Track installations, their verified emission figures, the verifier, and the vintage of each number.
+- [ ] **011 — installation-io** · Read an installation from a file and drive the embedded-emissions calculation from the terminal, with text, markdown and JSON output. Today it is a library with a Python example script and no input file, which is out of step with every other project in this repository.

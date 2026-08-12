@@ -7,7 +7,9 @@ from .embedded import (
     PrecursorInput,
     ProcessResult,
     ProductionProcess,
+    PURCHASED,
     render,
+    render_attribution,
     resolve,
 )
 
@@ -20,6 +22,8 @@ __all__ = [
     "PrecursorInput",
     "ProcessResult",
     "ProductionProcess",
+    "PURCHASED",
     "render",
+    "render_attribution",
     "resolve",
 ]

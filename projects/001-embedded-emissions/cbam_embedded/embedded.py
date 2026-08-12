@@ -154,13 +154,39 @@ class ProductionProcess:
         return self.attributed + self.electricity_emissions()
 
 
+PURCHASED = "purchased: "
+
+
 @dataclass(frozen=True)
 class ProcessResult:
-    """Resolved embedded emissions for one process."""
+    """Resolved embedded emissions for one process.
+
+    ``origins`` answers the question the SEE figure cannot: of the emissions in
+    one tonne of this good, how much was released *here* and how much arrived
+    from each upstream process. It is held as a tuple of pairs rather than a
+    dict so the result stays frozen; use :attr:`origin_map` for the mapping.
+    """
 
     process: ProductionProcess
     see: EmissionPair
     inherited: EmissionPair
+    origins: tuple[tuple[str, EmissionPair], ...] = ()
+
+    @property
+    def origin_map(self) -> dict[str, EmissionPair]:
+        return dict(self.origins)
+
+    def origin_total(self) -> EmissionPair:
+        """Sum of the per-origin contributions. Must equal :attr:`see`."""
+        out = EmissionPair()
+        for _, pair in self.origins:
+            out = out + pair
+        return out
+
+    def origin_residual(self) -> tuple[float, float]:
+        """Conservation check on the attribution, per stream. Both should be ~0."""
+        total = self.origin_total()
+        return (total.direct - self.see.direct, total.indirect - self.see.indirect)
 
     @property
     def name(self) -> str:
@@ -251,6 +277,19 @@ class Installation:
                     f"{result.name}: embedded emissions do not balance "
                     f"(direct residual {direct:+.6g}, indirect {indirect:+.6g})"
                 )
+            if not result.origins:
+                continue
+            # The attribution is a partition of the SEE, so it has its own
+            # conservation law. Checking it here means a shared precursor that
+            # got counted down two paths is caught at resolve time rather than
+            # discovered in a report.
+            direct, indirect = result.origin_residual()
+            scale = max(result.see.total, 1.0)
+            if abs(direct) > tolerance * scale or abs(indirect) > tolerance * scale:
+                raise CbamError(
+                    f"{result.name}: origin attribution does not sum to the SEE "
+                    f"(direct residual {direct:+.6g}, indirect {indirect:+.6g})"
+                )
 
 
 def resolve(
@@ -270,16 +309,39 @@ def resolve(
         process = indexed[name]
 
         inherited = EmissionPair()
+        # Per-tonne-of-this-good contributions, keyed by the process that
+        # actually released the emissions. Accumulated in the same pass as the
+        # SEE, because the topological order is already established here and
+        # recovering it afterwards would mean walking the graph twice.
+        origins: dict[str, EmissionPair] = {}
         for precursor in process.precursors:
             if precursor.source:
-                unit = resolved[precursor.source].see
+                upstream = resolved[precursor.source]
+                unit = upstream.see
+                # Flatten the upstream attribution rather than crediting the
+                # immediate supplier. A shared precursor reached down two paths
+                # therefore accumulates into one entry instead of appearing
+                # twice under different intermediates.
+                for origin, pair in upstream.origins:
+                    origins[origin] = origins.get(origin, EmissionPair()) + \
+                        pair.scaled(precursor.quantity)
             else:
                 unit = precursor.purchased_see  # guaranteed present by validation
+                key = PURCHASED + precursor.good
+                origins[key] = origins.get(key, EmissionPair()) + \
+                    unit.scaled(precursor.quantity)
             inherited = inherited + unit.scaled(precursor.quantity)
 
-        attributed = process.own_emissions() + inherited
-        see = attributed.scaled(1.0 / process.activity_level)
-        resolved[name] = ProcessResult(process, see, inherited)
+        own = process.own_emissions()
+        origins[name] = origins.get(name, EmissionPair()) + own
+
+        attributed = own + inherited
+        scale = 1.0 / process.activity_level
+        see = attributed.scaled(scale)
+        resolved[name] = ProcessResult(
+            process, see, inherited,
+            tuple((k, v.scaled(scale)) for k, v in origins.items()),
+        )
 
     installation = Installation(
         installation_name, tuple(resolved[n] for n in indexed)
@@ -307,5 +369,31 @@ def render(installation: Installation, unit: str = "tCO2e") -> str:
         "  " + "-" * 84,
         f"  SEE is {unit} per tonne of good. Direct and indirect are reported",
         "  separately and are not summed here.",
+    ]
+    return "\n".join(lines)
+
+
+def render_attribution(result: ProcessResult, unit: str = "tCO2e") -> str:
+    """Where the carbon in one tonne of this good was actually released."""
+    lines = [
+        f"Origin of embedded emissions — {result.good} ({result.name})",
+        "=" * 72,
+        f"  {'Released at':<32}{'Direct':>12}{'Indirect':>12}{'Share':>10}",
+        "  " + "-" * 68,
+    ]
+    ordered = sorted(result.origins, key=lambda kv: -kv[1].total)
+    grand = result.see.total
+    for origin, pair in ordered:
+        share = (pair.total / grand * 100.0) if grand else 0.0
+        lines.append(
+            f"  {origin[:31]:<32}{pair.direct:>12,.4f}{pair.indirect:>12,.4f}"
+            f"{share:>9.1f}%"
+        )
+    total = result.origin_total()
+    lines += [
+        "  " + "-" * 68,
+        f"  {'Total (= SEE)':<32}{total.direct:>12,.4f}{total.indirect:>12,.4f}"
+        f"{100.0 if grand else 0.0:>9.1f}%",
+        f"  {unit} per tonne of {result.good}. Direct and indirect are not summed.",
     ]
     return "\n".join(lines)

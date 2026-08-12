@@ -9,11 +9,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cbam_embedded.embedded import (  # noqa: E402
+    PURCHASED,
     CbamError,
     EmissionPair,
     PrecursorInput,
+    ProcessResult,
     ProductionProcess,
     render,
+    render_attribution,
     resolve,
 )
 
@@ -268,6 +271,176 @@ class LookupAndRenderTests(unittest.TestCase):
         self.assertIn("plant", text)
         self.assertIn("SEE direct", text)
         self.assertIn("not summed", text)
+
+
+class OriginAttributionTests(unittest.TestCase):
+    """Where in the chain the carbon was actually released.
+
+    The SEE of crude steel says how much carbon a tonne carries. It does not
+    say whether that carbon came out of the coke oven or the blast furnace,
+    which is the question an abatement decision turns on. The attribution
+    answers it, and it is a partition of the SEE -- so it has a conservation
+    law of its own, and that law is what these tests assert.
+    """
+
+    def chain(self):
+        return [
+            simple(name="coke", good="coke", activity=480, direct=312,
+                   electricity_mwh=54, electricity_factor=0.31),
+            ProductionProcess(
+                name="sinter", good="sinter", activity_level=1250,
+                attributed=EmissionPair(direct=241),
+                precursors=(PrecursorInput("ore", 1180,
+                                           purchased_see=EmissionPair(0.031, 0.008)),),
+            ),
+            ProductionProcess(
+                name="bf", good="pig iron", activity_level=900,
+                attributed=EmissionPair(direct=1046),
+                electricity_mwh=126, electricity_factor=0.31,
+                precursors=(
+                    PrecursorInput("coke", 372, source="coke"),
+                    PrecursorInput("sinter", 1190, source="sinter"),
+                ),
+            ),
+        ]
+
+    def test_the_attribution_sums_to_the_see(self):
+        for result in resolve(self.chain()).results:
+            direct, indirect = result.origin_residual()
+            self.assertAlmostEqual(direct, 0.0, places=9, msg=result.name)
+            self.assertAlmostEqual(indirect, 0.0, places=9, msg=result.name)
+
+    def test_a_process_with_no_precursors_attributes_everything_to_itself(self):
+        r = resolve([simple(activity=100, direct=250)]).by_name("p")
+        self.assertEqual(list(r.origin_map), ["p"])
+        self.assertAlmostEqual(r.origin_map["p"].direct, 2.5, places=9)
+
+    def test_own_emissions_appear_at_their_own_per_tonne_rate(self):
+        inst = resolve(self.chain())
+        bf = inst.by_name("bf")
+        own = inst.by_name("bf").process.own_emissions()
+        self.assertAlmostEqual(bf.origin_map["bf"].direct, own.direct / 900, places=9)
+        self.assertAlmostEqual(bf.origin_map["bf"].indirect, own.indirect / 900, places=9)
+
+    def test_purchased_precursors_are_keyed_apart_from_processes(self):
+        inst = resolve(self.chain())
+        keys = inst.by_name("sinter").origin_map
+        self.assertIn(PURCHASED + "ore", keys)
+        self.assertIn("sinter", keys)
+        # A purchased good and a process could share a name; they must not merge.
+        self.assertNotEqual(PURCHASED + "ore", "ore")
+
+    def test_no_contribution_is_negative(self):
+        for result in resolve(self.chain()).results:
+            for origin, pair in result.origins:
+                self.assertGreaterEqual(pair.direct, 0.0, origin)
+                self.assertGreaterEqual(pair.indirect, 0.0, origin)
+
+    def test_a_shared_precursor_accumulates_into_one_entry(self):
+        # Diamond: u feeds both a and b, and both feed c. If the attribution
+        # credited the immediate supplier instead of flattening, u would appear
+        # twice in c -- or once, at the wrong magnitude.
+        processes = [
+            simple(name="u", good="gu", activity=100, direct=1000),
+            ProductionProcess(
+                name="a", good="ga", activity_level=50,
+                attributed=EmissionPair(direct=100),
+                precursors=(PrecursorInput("gu", 40, source="u"),),
+            ),
+            ProductionProcess(
+                name="b", good="gb", activity_level=50,
+                attributed=EmissionPair(direct=200),
+                precursors=(PrecursorInput("gu", 60, source="u"),),
+            ),
+            ProductionProcess(
+                name="c", good="gc", activity_level=25,
+                attributed=EmissionPair(direct=50),
+                precursors=(
+                    PrecursorInput("ga", 20, source="a"),
+                    PrecursorInput("gb", 30, source="b"),
+                ),
+            ),
+        ]
+        c = resolve(processes).by_name("c")
+        self.assertEqual(sorted(c.origin_map), ["a", "b", "c", "u"])
+        # u emits 10 tCO2e per tonne of gu. c consumes 20 t of ga (carrying
+        # 40/50 t of gu per tonne) and 30 t of gb (carrying 60/50), so it pulls
+        # 20*0.8 + 30*1.2 = 52 t of gu, i.e. 520 tCO2e over 25 t of gc.
+        self.assertAlmostEqual(c.origin_map["u"].direct, 520.0 / 25.0, places=9)
+        direct, _ = c.origin_residual()
+        self.assertAlmostEqual(direct, 0.0, places=9)
+
+    def test_scaling_one_process_own_emissions_scales_only_its_own_share(self):
+        base = resolve(self.chain())
+        louder = list(self.chain())
+        louder[0] = simple(name="coke", good="coke", activity=480, direct=624,
+                           electricity_mwh=54, electricity_factor=0.31)
+        after = resolve(louder)
+        before_bf, after_bf = base.by_name("bf").origin_map, after.by_name("bf").origin_map
+        # sinter did not move; coke's direct contribution rose by exactly the
+        # extra 312 t spread over 480 t of coke and 372 t of it into 900 t of iron.
+        self.assertAlmostEqual(before_bf["sinter"].direct, after_bf["sinter"].direct, places=9)
+        delta = after_bf["coke"].direct - before_bf["coke"].direct
+        self.assertAlmostEqual(delta, (312.0 / 480.0) * 372.0 / 900.0, places=9)
+
+    def test_conservation_holds_on_randomly_generated_chains(self):
+        import random
+
+        rng = random.Random(1102026)
+        for _ in range(150):
+            processes = []
+            for i in range(rng.randint(1, 6)):
+                precursors = []
+                for j in range(i):
+                    if rng.random() < 0.5:
+                        precursors.append(
+                            PrecursorInput(f"g{j}", rng.uniform(1, 500), source=f"p{j}")
+                        )
+                if rng.random() < 0.4:
+                    precursors.append(
+                        PrecursorInput(
+                            f"bought{i}", rng.uniform(1, 500),
+                            purchased_see=EmissionPair(rng.uniform(0, 3), rng.uniform(0, 1)),
+                        )
+                    )
+                processes.append(
+                    ProductionProcess(
+                        name=f"p{i}", good=f"g{i}",
+                        activity_level=rng.uniform(10, 2000),
+                        attributed=EmissionPair(direct=rng.uniform(0, 5000)),
+                        electricity_mwh=rng.uniform(0, 900),
+                        electricity_factor=rng.uniform(0, 0.9),
+                        precursors=tuple(precursors),
+                    )
+                )
+            for result in resolve(processes).results:
+                direct, indirect = result.origin_residual()
+                scale = max(result.see.total, 1.0)
+                self.assertLess(abs(direct) / scale, 1e-9, result.name)
+                self.assertLess(abs(indirect) / scale, 1e-9, result.name)
+
+    def test_verify_rejects_an_attribution_that_does_not_add_up(self):
+        # Tampering with the partition must be caught, not carried into a report.
+        inst = resolve(self.chain())
+        good = inst.by_name("bf")
+        broken = ProcessResult(
+            good.process, good.see, good.inherited,
+            tuple((k, v.scaled(0.5)) for k, v in good.origins),
+        )
+        with self.assertRaises(CbamError):
+            type(inst)(inst.name, (broken,)).verify()
+
+    def test_render_attribution_orders_by_size_and_states_the_total(self):
+        text = render_attribution(resolve(self.chain()).by_name("bf"))
+        self.assertIn("pig iron", text)
+        self.assertIn("Total (= SEE)", text)
+        self.assertIn("not summed", text)
+        shares = [
+            float(line.rsplit("%", 1)[0].rsplit(None, 1)[-1])
+            for line in text.splitlines()
+            if line.strip().endswith("%") and "Total" not in line
+        ]
+        self.assertEqual(shares, sorted(shares, reverse=True))
 
 
 if __name__ == "__main__":

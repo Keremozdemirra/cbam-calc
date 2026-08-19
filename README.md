@@ -1,3 +1,13 @@
+> **This repository has moved into [esg-toolkit](https://github.com/Keremozdemirra/esg-toolkit).**
+>
+> CBAM is EU sustainability regulation, and esg-toolkit's own backlog listed it
+> as an item from the start. Keeping one project in a repository of its own
+> bought separation that nothing needed and cost a second place to look.
+>
+> `001-embedded-emissions` now lives there as `projects/004-embedded-emissions`,
+> unchanged and with its 36 tests. This repository stays readable for its
+> history; new work happens in esg-toolkit.
+
 # cbam-calc
 
 The EU's Carbon Border Adjustment Mechanism turns a customs declaration into
